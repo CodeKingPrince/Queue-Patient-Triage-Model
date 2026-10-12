@@ -20,6 +20,10 @@
 # 1. PATIENT INFORMATION
 # ============================================================
 
+import utils.clients
+import utils.http_session
+import utils.transport
+import utils.session
 def collect_patient():
 
     print("\n--- Patient Information ---")
