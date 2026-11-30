@@ -1,0 +1,32 @@
+name: Credential-free Docker startup
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start from a clean checkout
+        run: |
+          test ! -e .env
+          docker compose up --build -d --wait
+      - name: Verify the patient UI on port 3000
+        run: |
+          curl --fail --silent --show-error http://localhost:3000/ -o /tmp/opd-home.html
+          grep -Fq 'Outpatient queue assistant' /tmp/opd-home.html
+          curl --fail --silent --show-error http://localhost:3000/health |
+            python -c 'import json, sys; h = json.load(sys.stdin); assert h["database"] == "ok" and h["mode"] == "demo" and h["integrations"]["chat"] == "demo"'
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop services
+        if: always()
+        run: docker compose down

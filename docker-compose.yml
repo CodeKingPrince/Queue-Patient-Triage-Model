@@ -1,0 +1,64 @@
+x-voice-environment: &voice-environment
+  LIVEKIT_ENABLED: ${LIVEKIT_ENABLED:-false}
+  LIVEKIT_URL: ${LIVEKIT_URL:-}
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+  LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-kgmu-opd}
+  OPD_VOICE_STT_PROVIDER: ${OPD_VOICE_STT_PROVIDER:-sarvam}
+  OPD_VOICE_STT_MODEL: ${OPD_VOICE_STT_MODEL:-}
+  OPD_VOICE_LLM_PROVIDER: ${OPD_VOICE_LLM_PROVIDER:-inference}
+  OPD_VOICE_LLM_MODEL: ${OPD_VOICE_LLM_MODEL:-}
+  OPD_VOICE_TTS_PROVIDER: ${OPD_VOICE_TTS_PROVIDER:-sarvam}
+  OPD_VOICE_TTS_MODEL: ${OPD_VOICE_TTS_MODEL:-}
+  OPD_VOICE_TTS_VOICE: ${OPD_VOICE_TTS_VOICE:-}
+  OPD_INTEGRATION_KEY: ${OPD_INTEGRATION_KEY:-}
+  SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+
+services:
+  opd:
+    build:
+      context: .
+      target: web
+    ports:
+      - "3000:3000"
+    environment:
+      <<: *voice-environment
+      OPD_MODE: ${OPD_MODE:-demo}
+      OPD_DEMO_DATA_DIR: /data
+      OPD_DB_PATH: ${OPD_DB_PATH:-/data/queue.sqlite3}
+      OPD_STAFF_KEY: ${OPD_STAFF_KEY:-}
+      OPD_TOKEN_SECRET: ${OPD_TOKEN_SECRET:-}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      OPD_SEMANTIC_MODEL: ${OPD_SEMANTIC_MODEL:-gpt-4.1-mini}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-}
+      WHATSAPP_DEMO_SENDERS: ${WHATSAPP_DEMO_SENDERS:-}
+      WHATSAPP_STT_MODEL: ${WHATSAPP_STT_MODEL:-gpt-transcribe}
+      WHATSAPP_TTS_MODEL: ${WHATSAPP_TTS_MODEL:-}
+      WHATSAPP_TTS_VOICE: ${WHATSAPP_TTS_VOICE:-alloy}
+    volumes:
+      - opd_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+  voice:
+    profiles: ["voice"]
+    build:
+      context: .
+      target: voice
+    environment:
+      <<: *voice-environment
+      OPD_BACKEND_URL: http://opd:3000
+    depends_on:
+      opd:
+        condition: service_healthy
+
+volumes:
+  opd_data:

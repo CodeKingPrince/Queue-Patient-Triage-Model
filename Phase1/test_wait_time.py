@@ -6,30 +6,35 @@ from main1 import (
 
 # Start with empty queues
 OPD_QUEUES.clear()
+department = "Dermatology, Venereology & Leprosy"
 
 # Patient 1: ROUTINE
 routine_1 = add_to_opd_queue(
-    "Dermatology",
+    department,
     "ROUTINE"
 )
 
 # Patient 2: URGENT
 urgent_1 = add_to_opd_queue(
-    "Dermatology",
+    department,
     "URGENT"
 )
 
 # Patient 3: ROUTINE
 routine_2 = add_to_opd_queue(
-    "Dermatology",
+    department,
     "ROUTINE"
 )
 
 # Estimate the wait for the last routine patient
 result = estimate_wait_time(
-    "Dermatology",
+    department,
     routine_2["ticket"]["ticket_id"]
 )
+
+assert result["available"], result
+assert result["queue_position"] == 3, result
+assert result["patients_ahead"] == 2, result
 
 print("\nWAIT-TIME TEST")
 print("=" * 40)

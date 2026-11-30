@@ -525,37 +525,38 @@ def extract_context(patient):
 # 6. DETECT RED FLAGS
 # ============================================================
 
+RED_FLAG_RULES = {
+
+    "difficulty breathing":
+        "Difficulty breathing",
+
+    "chest pain":
+        "Chest pain",
+
+    "severe bleeding":
+        "Severe bleeding",
+
+    "loss of consciousness":
+        "Loss of consciousness",
+
+    "major trauma":
+        "Major trauma",
+
+    "major injury":
+        "Major injury",
+
+    "seizure":
+        "Seizure"
+}
+
+
 def detect_red_flags(symptoms):
 
     symptoms = symptoms.lower().strip()
 
-    red_flag_rules = {
-
-        "difficulty breathing":
-            "Difficulty breathing",
-
-        "chest pain":
-            "Chest pain",
-
-        "severe bleeding":
-            "Severe bleeding",
-
-        "loss of consciousness":
-            "Loss of consciousness",
-
-        "major trauma":
-            "Major trauma",
-
-        "major injury":
-            "Major injury",
-
-        "seizure":
-            "Seizure"
-    }
-
     detected_red_flags = []
 
-    for keyword, description in red_flag_rules.items():
+    for keyword, description in RED_FLAG_RULES.items():
 
         if keyword in symptoms:
             detected_red_flags.append(
@@ -625,6 +626,7 @@ def make_triage_decision(
 # ============================================================
 
 # def triage_patient(patient):
+
 
 #     # --------------------------------------------------------
 #     # 1. NORMALIZE PATIENT SYMPTOMS
@@ -756,6 +758,23 @@ def collect_follow_up_response(question):
     return answer
 
 def triage_patient(patient):
+    if patient.get("findings") is not None:
+        findings = patient["findings"]
+        codes = {finding_code(item) for item in findings if item["state"] == "current"}
+        warning_codes = {
+            finding_code(item) for item in findings if item["state"] in ("current", "uncertain", "other")
+        }
+        red_flags = [label for code, label in RED_FLAG_RULES.items() if code in warning_codes]
+        context = {field: patient.get(field, "UNKNOWN") for field in ("age", "severity", "duration")}
+        context["findings"] = findings
+        return {
+            "symptoms": sorted(codes),
+            "symptom_codes": codes,
+            "context": context,
+            "red_flags": red_flags,
+            "priority": make_triage_decision(codes, context, red_flags),
+        }
+
 
     # --------------------------------------------------------
     # 1. NORMALIZE PATIENT SYMPTOMS
@@ -866,104 +885,29 @@ def is_unspecified_pain_location(answer):
 
     return answer in unspecified_locations
 
-def make_triage_decision(
-    symptoms,
-    context,
-    red_flags
-):
+URGENT_SYMPTOMS = frozenset({"high fever", "persistent vomiting", "blood in urine", "fracture"})
 
-    # --------------------------------------------------------
-    # 1. RED FLAG CHECK
-    # --------------------------------------------------------
 
-    if len(red_flags) > 0:
+def make_triage_decision(symptoms, context, red_flags):
+    if red_flags:
         return "EMERGENCY"
 
-
-    # --------------------------------------------------------
-    # 2. CHECK WHETHER SYMPTOM INFORMATION IS TOO VAGUE
-    # --------------------------------------------------------
-
-    vague_inputs = [
-        "pain",
-        "problem",
-        "issue",
-        "not feeling well",
-        "feeling sick",
-        "unwell"
-    ]
-
-    symptoms_lower = symptoms.lower()
-
-    for vague in vague_inputs:
-
-        if symptoms_lower.strip() == vague:
+    if isinstance(symptoms, str):
+        text = symptoms.lower().strip()
+        if text in {"pain", "problem", "issue", "not feeling well", "feeling sick", "unwell"}:
             return "NEEDS_MORE_INFORMATION"
+        urgent = any(code in text for code in URGENT_SYMPTOMS)
+    else:
+        if not symptoms or symptoms == {"pain"}:
+            return "NEEDS_MORE_INFORMATION"
+        urgent = bool(symptoms.intersection(URGENT_SYMPTOMS))
 
-
-    # --------------------------------------------------------
-    # 3. GET PATIENT-PROVIDED SEVERITY
-    # --------------------------------------------------------
-
-    severity = context.get(
-        "severity",
-        "UNKNOWN"
-    )
-
-
-    # --------------------------------------------------------
-    # 4. URGENT SYMPTOMS
-    # --------------------------------------------------------
-
-    urgent_keywords = [
-        "high fever",
-        "very high fever",
-        "persistent vomiting",
-        "blood in urine",
-        "fracture"
-    ]
-
-    for keyword in urgent_keywords:
-
-        if keyword in symptoms_lower:
-            return "URGENT"
-
-
-    # --------------------------------------------------------
-    # 5. SEVERITY-BASED DECISION
-    # --------------------------------------------------------
-
-    if severity == "SEVERE":
+    severity = context.get("severity", "UNKNOWN")
+    if urgent or severity == "SEVERE":
         return "URGENT"
+    return "NEEDS_MORE_INFORMATION" if severity == "UNKNOWN" else "ROUTINE"
 
 
-    # --------------------------------------------------------
-    # 6. INSUFFICIENT INFORMATION
-    # --------------------------------------------------------
-
-    if severity == "UNKNOWN":
-        return "NEEDS_MORE_INFORMATION"
-
-
-    # --------------------------------------------------------
-    # 7. ROUTINE
-    # --------------------------------------------------------
-
-    return "ROUTINE"
-    # --------------------------------------------------------
-    # 6. RETURN COMPLETE TRIAGE RESULT
-    # --------------------------------------------------------
-
-    return {
-
-        "symptoms": symptoms,
-
-        "context": context,
-
-        "red_flags": red_flags,
-
-        "priority": priority
-    }
 # ============================================================
 # 9. KGMU DEPARTMENT ROUTER
 # ============================================================
@@ -971,226 +915,98 @@ def make_triage_decision(
 # 7. ROUTE PATIENT TO DEPARTMENT
 # ============================================================
 
+DEPARTMENT_RULES = {
+    "Emergency Medicine": [
+        "difficulty breathing", "chest pain", "severe bleeding", "loss of consciousness",
+        "major trauma", "major injury", "seizure",
+    ],
+    "Cardiology": ["palpitations", "heart problem"],
+    "Dermatology, Venereology & Leprosy": [
+        "skin rash", "itching", "skin infection", "skin problem",
+    ],
+    "Ophthalmology": [
+        "eye pain", "eye problem", "vision problem", "blurred vision",
+    ],
+    "Otorhinolaryngology & Head Neck Surgery": [
+        "ear pain", "hearing problem", "sore throat", "throat problem",
+        "nose problem",
+    ],
+    "Neurology": [
+        "headache", "seizure", "numbness", "weakness",
+        "dizziness",
+    ],
+    "Medical Gastroenterology": [
+        "stomach pain", "abdominal pain", "vomiting", "diarrhea",
+        "digestive problem", "persistent vomiting",
+    ],
+    "Urology": ["urination problem", "blood in urine"],
+    "Nephrology": ["kidney problem", "kidney pain", "dialysis"],
+    "Obstetrics & Gynecology": [
+        "pregnancy", "pregnant", "period problem", "menstrual problem",
+    ],
+    "Psychiatry": [
+        "depression", "anxiety", "panic attack", "mental health",
+    ],
+    "Respiratory Medicine": ["cough", "asthma", "respiratory problem"],
+    "Orthopedic Surgery": [
+        "bone pain", "fracture", "joint pain", "back pain",
+        "shoulder pain", "neck pain", "leg pain", "arm pain",
+        "foot pain", "ankle pain", "knee pain", "elbow pain",
+        "wrist pain", "hip pain",
+    ],
+    "Trauma Surgery": ["accident", "trauma"],
+    "General Surgery": ["surgical problem", "lump", "hernia"],
+    "Endocrine Surgery": ["thyroid lump", "thyroid swelling"],
+    "Plastic & Reconstructive Surgery": ["reconstructive surgery", "burn injury"],
+    "Medicine": [
+        "fever", "body pain", "general illness", "high fever",
+    ],
+}
+
+
+# Codes are clinical observations. Membership and routing use these codes directly.
+SYMPTOM_CODES = frozenset({"pain"} | {code for rules in DEPARTMENT_RULES.values() for code in rules})
+PAIN_AT_LOCATION = {
+    "chest": "chest pain", "stomach": "stomach pain", "head": "headache",
+    "ear": "ear pain", "eye": "eye pain", "back": "back pain",
+    **{place: place + " pain" for place in ("shoulder", "neck", "leg", "arm", "foot", "ankle",
+                                           "knee", "elbow", "wrist", "hip", "joint", "bone")},
+}
+
+
+def finding_code(finding):
+    code = finding["category"]
+    if code == "pain":
+        return PAIN_AT_LOCATION.get(finding.get("location"), code)
+    return code
+
+
 def route_department(patient, priority):
-
-    # --------------------------------------------------------
-    # 1. NORMALIZE SYMPTOMS
-    # --------------------------------------------------------
-
-    symptoms = normalize_symptoms(
-        patient["symptoms"]
-    ).lower().strip()
-    # --------------------------------------------------------
-    # EMERGENCY CASES GO TO EMERGENCY PATHWAY
-    # --------------------------------------------------------
-# --------------------------------------------------------
-    # 2. EMERGENCY CASES GO TO EMERGENCY PATHWAY
-    # --------------------------------------------------------
-
     if priority == "EMERGENCY":
-
         return "Emergency Medicine"
 
-    # --------------------------------------------------------
-    # 2. CHECK WHETHER SYMPTOMS ARE TOO VAGUE
-    # --------------------------------------------------------
-
-    vague_inputs = [
-        "pain",
-        "problem",
-        "issue",
-        "not feeling well",
-        "feeling sick",
-        "unwell",
-        "unspecified symptom"
-    ]
-
-    if symptoms in vague_inputs:
-
-        return "NEEDS_MORE_INFORMATION"
-
-
-    # --------------------------------------------------------
-    # 3. DEPARTMENT RULES
-    # --------------------------------------------------------
-
-    department_rules = {
-
-        "Emergency Medicine": [
-            "difficulty breathing",
-            "chest pain",
-            "severe bleeding",
-            "loss of consciousness",
-            "major trauma",
-            "major injury",
-            "seizure"
-        ],
-
-        "Cardiology": [
-            "palpitations",
-            "heart problem"
-        ],
-
-        "Dermatology, Venereology & Leprosy": [
-            "skin rash",
-            "itching",
-            "skin infection",
-            "skin problem"
-        ],
-
-        "Ophthalmology": [
-            "eye pain",
-            "eye problem",
-            "vision problem",
-            "blurred vision"
-        ],
-
-        "Otorhinolaryngology & Head Neck Surgery": [
-            "ear pain",
-            "hearing problem",
-            "sore throat",
-            "throat problem",
-            "nose problem"
-        ],
-
-        "Neurology": [
-            "headache",
-            "seizure",
-            "numbness",
-            "weakness",
-            "dizziness"
-        ],
-
-        "Medical Gastroenterology": [
-            "stomach pain",
-            "abdominal pain",
-            "vomiting",
-            "diarrhea",
-            "digestive problem"
-        ],
-
-        "Urology": [
-            "urination problem",
-            "blood in urine"
-        ],
-
-        "Nephrology": [
-            "kidney problem",
-            "kidney pain",
-            "dialysis"
-        ],
-
-        "Obstetrics & Gynecology": [
-            "pregnancy",
-            "pregnant",
-            "period problem",
-            "menstrual problem"
-        ],
-
-        "Psychiatry": [
-            "depression",
-            "anxiety",
-            "panic attack",
-            "mental health"
-        ],
-
-        "Respiratory Medicine": [
-            "cough",
-            "asthma",
-            "respiratory problem"
-        ],
-
-       "Orthopedic Surgery": [
-    "bone pain",
-    "fracture",
-    "joint pain",
-    "back pain",
-    "shoulder pain",
-    "neck pain",
-    "leg pain",
-    "arm pain",
-    "foot pain",
-    "ankle pain",
-    "knee pain",
-    "elbow pain",
-    "wrist pain",
-    "hip pain"
-],
-
-        "Trauma Surgery": [
-            "accident",
-            "trauma"
-        ],
-
-        "General Surgery": [
-            "surgical problem",
-            "lump",
-            "hernia"
-        ],
-
-        "Endocrine Surgery": [
-            "thyroid lump",
-            "thyroid swelling"
-        ],
-
-        "Plastic & Reconstructive Surgery": [
-            "reconstructive surgery",
-            "burn injury"
-        ],
-
-        "Medicine": [
-            "fever",
-            "body pain",
-            "general illness"
+    codes = patient.get("symptom_codes")
+    if codes is not None:
+        matched = [
+            department for department, rules in DEPARTMENT_RULES.items()
+            if codes.intersection(rules)
         ]
-    }
+        return matched[0] if len(matched) == 1 else "NEEDS_MORE_INFORMATION"
 
-
-    # --------------------------------------------------------
-    # 4. FIND MATCHING DEPARTMENTS
-    # --------------------------------------------------------
-
-    matched_departments = []
-
-    for department, keywords in department_rules.items():
-
-        for keyword in keywords:
-
-            if keyword in symptoms:
-
-                matched_departments.append(
-                    department
-                )
-
-                break
-
-
-    # --------------------------------------------------------
-    # 5. NO MATCH → ASK FOR MORE INFORMATION
-    # --------------------------------------------------------
-
-    if len(matched_departments) == 0:
-
+    # Keep the original CLI's free-text matching and ambiguity handling.
+    symptoms = normalize_symptoms(patient["symptoms"]).lower().strip()
+    if symptoms in {"pain", "problem", "issue", "not feeling well", "feeling sick", "unwell", "unspecified symptom"}:
         return "NEEDS_MORE_INFORMATION"
 
+    matched = []
+    for department, keywords in DEPARTMENT_RULES.items():
+        for keyword in keywords:
+            search_text = symptoms.replace("thyroid lump", "") if keyword == "lump" else symptoms
+            if keyword in search_text:
+                matched.append(department)
+                break
+    return matched[0] if len(matched) == 1 else "NEEDS_MORE_INFORMATION"
 
-    # --------------------------------------------------------
-    # 6. SINGLE CLEAR MATCH
-    # --------------------------------------------------------
-
-    if len(matched_departments) == 1:
-
-        return matched_departments[0]
-
-
-    # --------------------------------------------------------
-    # 7. MULTIPLE POSSIBLE DEPARTMENTS
-    # --------------------------------------------------------
-
-    return "NEEDS_MORE_INFORMATION"
-
-
-        # 
 
 # ============================================================
 # 10. GENERATE PATIENT MESSAGE
@@ -1557,7 +1373,17 @@ def validate_opd_config():
         "configured_count": len(OPD_CONFIG)
     }
 
-def add_to_opd_queue(department, priority):
+def get_queue_position(department, ticket_id, *, queues=None):
+    queues = OPD_QUEUES if queues is None else queues
+    waiting = (patient for patient in queues.get(department, []) if patient["status"] == "WAITING")
+    return next(
+        (position for position, patient in enumerate(waiting, start=1) if patient["ticket_id"] == ticket_id),
+        None,
+    )
+
+
+def add_to_opd_queue(department, priority, *, queues=None):
+    queues = OPD_QUEUES if queues is None else queues
 
     department = str(department).strip()
     priority = str(priority).strip().upper()
@@ -1591,8 +1417,8 @@ def add_to_opd_queue(department, priority):
         }
 
     # Create a queue for this department if it does not exist.
-    if department not in OPD_QUEUES:
-        OPD_QUEUES[department] = []
+    if department not in queues:
+        queues[department] = []
 
     # Create a unique ticket.
     ticket = {
@@ -1604,10 +1430,10 @@ def add_to_opd_queue(department, priority):
     }
 
     # Register the patient.
-    OPD_QUEUES[department].append(ticket)
+    queues[department].append(ticket)
 
     # Apply priority ordering; preserve arrival order for equal priorities.
-    OPD_QUEUES[department].sort(
+    queues[department].sort(
         key=lambda item: (
             QUEUE_PRIORITY_ORDER[item["priority"]],
             item["arrival_time"]
@@ -1615,14 +1441,7 @@ def add_to_opd_queue(department, priority):
     )
 
     # Find the new patient's position.
-    position = next(
-        index
-        for index, item in enumerate(
-            OPD_QUEUES[department],
-            start=1
-        )
-        if item["ticket_id"] == ticket["ticket_id"]
-    )
+    position = get_queue_position(department, ticket["ticket_id"], queues=queues)
 
     return {
         "queued": True,
@@ -1633,7 +1452,8 @@ def add_to_opd_queue(department, priority):
       
     }
 
-def start_consultation(department, ticket_id):
+def start_consultation(department, ticket_id, *, queues=None):
+    queues = OPD_QUEUES if queues is None else queues
 
     config = OPD_CONFIG.get(department)
 
@@ -1655,7 +1475,7 @@ def start_consultation(department, ticket_id):
             "reason": "INVALID_ACTIVE_DOCTORS_CONFIG"
         }
 
-    queue = OPD_QUEUES.get(department, [])
+    queue = queues.get(department, [])
     patient_index = next(
         (
             index
@@ -1721,8 +1541,9 @@ def start_consultation(department, ticket_id):
         "consultation_station": station
     }
 
-def complete_consultation(department, ticket_id):
-    queue = OPD_QUEUES.get(department, [])
+def complete_consultation(department, ticket_id, *, queues=None):
+    queues = OPD_QUEUES if queues is None else queues
+    queue = queues.get(department, [])
 
     # Find the patient
     patient = next(
@@ -1776,6 +1597,7 @@ def complete_consultation(department, ticket_id):
         "completed": True,
         "department": department,
         "ticket_id": ticket_id,
+
         "consultation_station": station,
         "consultation_duration_minutes": round(duration, 2)
     }
@@ -1829,7 +1651,8 @@ def calculate_actual_waiting_time(department, ticket_id):
 # WAITING-TIME ESTIMATOR
 # ==========================================
 
-def estimate_wait_time(department, ticket_id):
+def estimate_wait_time(department, ticket_id, *, queues=None):
+    queues = OPD_QUEUES if queues is None else queues
 
     # 1. Get department configuration
     config = OPD_CONFIG.get(department)
@@ -1841,7 +1664,7 @@ def estimate_wait_time(department, ticket_id):
         }
 
     # 2. Get this department's queue
-    queue = OPD_QUEUES.get(department, [])
+    queue = queues.get(department, [])
 
     # 3. Find the patient's position
     position = next(
@@ -1926,13 +1749,9 @@ def estimate_wait_time(department, ticket_id):
     ]
 
     # 7. Simulate patients ahead of this patient.
-    patients_ahead = queue[:position]
+    patients_ahead = [patient for patient in queue[:position] if patient.get("status") == "WAITING"]
 
     for patient in patients_ahead:
-
-        # Only count patients still waiting.
-        if patient.get("status") != "WAITING":
-            continue
 
         # Assign the next patient to the station
         # expected to become available first.
@@ -1951,7 +1770,7 @@ def estimate_wait_time(department, ticket_id):
         "available": True,
         "department": department,
         "ticket_id": ticket_id,
-        "queue_position": position + 1,
+        "queue_position": len(patients_ahead) + 1,
         "patients_ahead": len(patients_ahead),
         "estimated_wait_minutes": round(
             estimated_minutes,
