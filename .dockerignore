@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!requirements-voice.txt
+!package.json
+!package-lock.json
+!Phase1/
+!Phase1/main1.py
+!opd_backend/
+!opd_backend/*.py
+!opd_backend/static/
+!opd_backend/static/**

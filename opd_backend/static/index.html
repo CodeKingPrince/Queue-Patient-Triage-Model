@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KGMU OPD Queue Demo</title>
+  <link rel="stylesheet" href="/assets/demo.css">
+  <script src="/assets/mic.js" defer></script>
+  <script src="/assets/demo.js" defer></script>
+  <script src="/assets/voice.js" defer></script>
+  <script src="/assets/chat.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">+</span><span>KGMU OPD prototype</span></div>
+    <div id="health" class="health" role="status">Checking backend…</div>
+  </header>
+  <section class="intro">
+    <h1>Outpatient queue assistant</h1>
+    <p>Use an invented case to try registration, a demo receipt, or an outpatient queue lookup.</p>
+  </section>
+  <p id="locked" hidden>Protected mode is active. Use the authorized integration API for patient operations.</p>
+  <div id="demo" class="layout" hidden>
+    <section class="panel conversation" aria-labelledby="chat-title">
+      <section class="voice-session" aria-labelledby="voice-title">
+        <div class="title">
+          <div><h2 id="voice-title">Live AI Agent</h2><p id="voice-status" role="status">Checking live service…</p></div>
+          <label class="voice-choice">Language
+            <select id="voice-language">
+              <option value="auto">Auto · हिन्दी first</option>
+              <option value="hi">हिन्दी</option>
+              <option value="en">English</option>
+              <option value="hinglish">Hinglish</option>
+            </select>
+          </label>
+        </div>
+        <div id="voice-live" hidden>
+          <div class="actions">
+            <label class="voice-choice">Visit
+              <select id="voice-kind"><option value="new">New visit</option><option value="existing">Existing receipt or ticket</option></select>
+            </label>
+            <button type="button" id="voice-start" class="primary">Start live voice</button>
+            <button type="button" id="voice-mute" aria-pressed="false" hidden>Mute microphone</button>
+            <button type="button" id="voice-end" hidden>End conversation</button>
+            <button type="button" id="voice-play" hidden>Enable sound</button>
+          </div>
+          <div id="voice-credentials" class="lookup" hidden>
+            <label>Ticket or demo receipt ID<input id="voice-identifier" maxlength="40" autocomplete="off"></label>
+            <label>Patient access token<input id="voice-token" type="password" maxlength="128" autocomplete="off"></label>
+          </div>
+          <p id="voice-hint">Use headphones in a quiet room. Enter access tokens only in the secure form.</p>
+          <div id="voice-transcript" class="messages" role="log" aria-label="Live voice transcript" hidden></div>
+          <div id="voice-audio" hidden></div>
+        </div>
+        <div class="mic-check">
+          <button type="button" id="mic-test">Test microphone</button>
+          <meter id="mic-level" min="0" max="1" value="0" aria-label="Microphone activity"></meter>
+          <div><p id="mic-connection" role="status">Microphone disconnected</p><p id="mic-permission">Permission status available after testing</p></div>
+        </div>
+        <p class="mic-caption"><strong>Last speech transcript</strong> <output id="mic-transcript">Speak in the live call or select Speak in Demo Mode.</output></p>
+      </section>
+      <div class="channels" aria-label="Choose a demo channel">
+        <button type="button" id="ai-chat-open" aria-expanded="false">Chat with AI</button>
+        <button type="button" id="web" aria-pressed="true">Demo Mode</button>
+        <button type="button" id="sim" aria-pressed="false">WhatsApp simulator</button>
+      </div>
+      <section id="ai-chat" hidden aria-label="Conversational chat">
+        <p id="ai-chat-mode" role="status">Starting conversational chat…</p>
+        <p>For an existing ticket or receipt, fill in the secure lookup form first, then open chat.</p>
+        <div id="ai-chat-messages" class="messages" role="log"></div>
+        <form id="ai-chat-form">
+          <input id="ai-chat-input" aria-label="Your message" maxlength="500" autocomplete="off" required>
+          <button type="submit" id="ai-chat-send" class="primary">Send</button>
+        </form>
+      </section>
+      <div class="title">
+        <div><h2 id="chat-title">Rule-based intake</h2><p id="channel-note">Type an answer or use your browser microphone.</p></div>
+        <button type="button" id="restart">Start over</button>
+      </div>
+      <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
+      <form id="chat-form">
+        <label for="answer" class="sr-only">Your answer</label>
+        <input id="answer" placeholder="Type your answer" maxlength="500" required autocomplete="off">
+        <button type="button" id="mic">Speak</button>
+        <button type="submit" id="send" class="primary">Send</button>
+      </form>
+      <div class="voice"><label><input type="checkbox" id="speak"> Read replies aloud</label><p id="status" role="status"></p></div>
+    </section>
+    <aside class="panel ticket">
+      <h2>Ticket &amp; queue</h2>
+      <p id="ticket-empty">A demo ticket appears after eligible registration or verified lookup.</p>
+      <dl id="ticket-details" hidden>
+        <div><dt>Ticket</dt><dd id="ticket-id"></dd></div>
+        <div><dt>Department</dt><dd id="dept"></dd></div>
+        <div><dt>Status</dt><dd id="ticket-status"></dd></div>
+        <div><dt>Position</dt><dd id="position"></dd></div>
+        <div><dt>Patients ahead</dt><dd id="ahead"></dd></div>
+        <div><dt>Demo wait</dt><dd id="wait"></dd></div>
+      </dl>
+      <div class="actions">
+        <button type="button" id="refresh" hidden>Refresh queue</button>
+        <button type="button" id="sample">Run sample case</button>
+        <button type="button" id="receipt">Create demo receipt</button>
+      </div>
+      <details>
+        <summary>Use a ticket or receipt</summary>
+        <form id="lookup-form" class="lookup">
+          <label>Ticket or demo receipt ID<input id="identifier" maxlength="40" required autocomplete="off" placeholder="OPD-… or DEMO-KGMU-…"></label>
+          <label id="receipt-image-field" hidden>Scan receipt QR image<input type="file" id="receipt-image" accept="image/*"></label>
+          <p id="receipt-image-status" role="status"></p>
+          <label>Patient access token<input id="token" type="password" maxlength="128" required autocomplete="off"></label>
+          <button type="submit">Verify and look up</button>
+        </form>
+      </details>
+      <div id="receipt-info" class="receipt" hidden></div>
+    </aside>
+  </div>
+  <details id="mobile-share" hidden>
+    <summary>Test on a phone</summary>
+    <p><a id="mobile-link">Open mobile demo</a></p>
+    <img id="mobile-qr" width="210" height="210" alt="Scan to open the synthetic demo" hidden>
+  </details>
+  <footer>Synthetic cases only · Wait estimates are simulated</footer>
+</main>
+</body>
+</html>
