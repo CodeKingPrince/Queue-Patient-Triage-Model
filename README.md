@@ -156,3 +156,4 @@ docker compose down
 
 Run the Compose smoke check with all OPD and provider variables unset and no `.env` file to verify credential-free startup. `docker compose down` retains the synthetic named volume.
 Daily working on this.
+Start to implement my the Livekit voice agent
